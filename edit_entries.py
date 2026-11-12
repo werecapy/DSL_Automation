@@ -3,6 +3,7 @@ import shlex
 import subprocess
 import tempfile
 from pathlib import Path
+import re 
 
 from ocr_entries import OUTPUT_FILE, extract_entries, load_entries, save_entries
 
@@ -36,7 +37,7 @@ def show_entry(i, entries, confirmed):
 
 
 def split_entry(entry):
-    """Ask where to split. Returns (first, second) or None if cancelled."""
+    """Ask where to split. Returns a list of 2+ parts, or None if cancelled."""
     lines = entry.splitlines()
     if len(lines) < 2:
         print("  Entry is too short to split.")
@@ -46,25 +47,40 @@ def split_entry(entry):
     for n, line in enumerate(lines, start=1):
         print(f"{n:>3} | {line}")
 
-    ans = input("\nStart the NEW entry at which line number? (blank to cancel) > ").strip()
+    ans = input(
+        "\nStart a NEW entry at which line number(s)? "
+        "e.g. 4 or 4, 9, 13 (blank to cancel) > "
+    ).strip()
     if not ans:
         return None
-    if not ans.isdigit() or not 2 <= int(ans) <= len(lines):
-        print(f"  Enter a number between 2 and {len(lines)}.")
+
+    # accept commas and/or spaces between numbers
+    tokens = [t for t in re.split(r"[,\s]+", ans) if t]
+    if not all(t.isdigit() for t in tokens):
+        print("  Enter line numbers only, separated by commas or spaces.")
         return None
 
-    k = int(ans)
-    first = "\n".join(lines[: k - 1]).strip()
-    second = "\n".join(lines[k - 1 :]).strip()
+    cuts = sorted({int(t) for t in tokens})
+    if cuts[0] < 2 or cuts[-1] > len(lines):
+        print(f"  Every number must be between 2 and {len(lines)}.")
+        return None
 
-    print("\n--- First entry ---")
-    print(first)
-    print("\n--- Second entry ---")
-    print(second)
-    if input("\nApply this split? (y/n) > ").strip().lower() != "y":
+    # boundaries: [0, cut1-1, cut2-1, ..., len(lines)]
+    bounds = [0] + [c - 1 for c in cuts] + [len(lines)]
+    parts = ["\n".join(lines[a:b]).strip() for a, b in zip(bounds, bounds[1:])]
+    parts = [p for p in parts if p]          # drop any empty pieces
+
+    if len(parts) < 2:
+        print("  That wouldn't produce more than one entry.")
+        return None
+
+    for n, p in enumerate(parts, start=1):
+        print(f"\n--- Part {n} of {len(parts)} ---")
+        print(p)
+    if input(f"\nApply this split into {len(parts)} entries? (y/n) > ").strip().lower() != "y":
         print("  Split cancelled.")
         return None
-    return first, second
+    return parts
 
 
 def next_pending(confirmed, start=0):
@@ -110,13 +126,12 @@ def review(entries):
                 save_entries(entries)
 
         elif cmd == "s":
-            result = split_entry(entries[i])
-            if result:
-                first, second = result
-                entries[i : i + 1] = [first, second]
-                confirmed[i : i + 1] = [False, False]
+            parts = split_entry(entries[i])
+            if parts:
+                entries[i : i + 1] = parts
+                confirmed[i : i + 1] = [False] * len(parts)
                 save_entries(entries)
-                print("  ✂ Split into two entries. Reviewing the first one now.")
+                print(f"  ✂ Split into {len(parts)} entries. Reviewing the first one now.")
 
         elif cmd == "d":
             if input("  Delete this entry? (y/n) > ").strip().lower() == "y":
