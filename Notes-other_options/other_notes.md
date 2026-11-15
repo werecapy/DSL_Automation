@@ -7,3 +7,9 @@ EVERY OPTION MUST HAVE PROPER ERROR HANDLING (errors must be flagged by at least
 
 The naming system must be able to support the alpha class codes having the same departments. The current way it is set up does not support it, I am pretty sure.
 
+# Next steps
+
+- look for all bullets and identify DONE
+-spits out the event in terminal DONE
+    -user edits that 
+- map a function to add it to a sheet NOT DONE

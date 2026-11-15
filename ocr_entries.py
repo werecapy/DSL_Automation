@@ -17,9 +17,39 @@ def normalize(s):
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def split_entries(text):
-    parts = re.split(r"(?mi)^(?=.*\|\s*REAL\s*TIME)", text)
-    return [p.strip() for p in parts if re.search(r"REAL\s*TIME", p, re.I)]
+# A new entry starts at a marker (@, or a lone e/i) on a line that holds the
+# header: instructor, class and time all on that one line
+DAY = r"(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?"   # Mon, Tues, Thursday, ...
+TIME = r"\d{1,2}\s*[:;.]\s*\d{2}"                    # 11:00, 2;00, 9.15 (OCR-tolerant)
+
+ENTRY_START = re.compile(
+    r"(?m)^(?:@\s*|[ei]\s+DSL Team Mtg\s)"
+    r"(?="
+    r"(?:[^\n]*\n)?"                       # optionally skip to the next line
+    r"[^\n]*(?:"
+    r"\|"                                  # a pipe
+    r"|(?i:REAL\s*TIME)"                   # or the words REAL TIME
+    rf"|(?i:\b{DAY}\b)[^\n]*{TIME}"        # or a day name followed by a time
+    r")"
+    r")"
+)
+
+
+def is_template(entry):
+    # the header may span two lines now (name line, then day/date/time line)
+    header = " ".join(entry.splitlines()[:2])
+    return (
+        any(t in normalize(header) for t in TEMPLATE_TITLES)
+        or re.search(r"x{2}\s*[:;.]?\s*x{2}", header, re.I) is not None
+    )
+
+
+def is_template(entry):
+    header = entry.splitlines()[0]          # instructor | class | time, all one line
+    return (
+        any(t in normalize(header) for t in TEMPLATE_TITLES)
+        or re.search(r"x{2}\s*[:;.]?\s*x{2}", header, re.I) is not None
+    )
 
 
 def is_template(entry):
