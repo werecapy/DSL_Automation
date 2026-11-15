@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Event entry to Excel</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#eef2f4;--surface:#fff;--ink:#1c2630;--muted:#5b6b78;--line:#cfd8de;
+  --accent:#1d6b57;--accent-ink:#fff;--accent-soft:#e1f0ea;--danger:#a3302b;--head:#f6f8f9;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#12181d;--surface:#1b242b;--ink:#e6edf1;--muted:#93a4b0;--line:#33424d;
+    --accent:#4cc19d;--accent-ink:#0b1a15;--accent-soft:#1d3a30;--danger:#ef8a84;--head:#222d35;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12181d;--surface:#1b242b;--ink:#e6edf1;--muted:#93a4b0;--line:#33424d;
+  --accent:#4cc19d;--accent-ink:#0b1a15;--accent-soft:#1d3a30;--danger:#ef8a84;--head:#222d35;
+  color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:1.7rem;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:0 0 22px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:22px}
+h2{font-size:1.1rem;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.wide{grid-column:1/-1}
+label{display:block;font-weight:600;font-size:.92rem;margin-bottom:4px}
+input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea{min-height:84px;resize:vertical}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}
+button{font:inherit;font-weight:600;border-radius:6px;padding:9px 16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.small{padding:3px 10px;font-size:.85rem}
+button.del{color:var(--danger)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.spacer{flex:1}
+.note{color:var(--muted);font-size:.9rem}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:1100px;font-size:.92rem}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+td.n{white-space:pre-wrap;min-width:200px}
+th{background:var(--head);position:sticky;top:0}
+tr.editing td{background:var(--accent-soft)}
+td.act{white-space:nowrap}
+.empty{padding:22px;text-align:center;color:var(--muted)}
+#msg{min-height:1.4em;color:var(--accent);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1>Event entry</h1>
+  <p class="sub">Fill in the fields, add the entry, then download everything as one Excel file.</p>
+
+  <section>
+    <h2 id="formTitle">New entry</h2>
+    <div class="grid" id="fields"></div>
+    <div class="bar">
+      <button class="primary" id="addBtn">Add entry</button>
+      <button id="clearBtn">Clear fields</button>
+      <button id="cancelBtn" hidden>Cancel edit</button>
+      <span id="msg" role="status"></span>
+    </div>
+  </section>
+
+  <section>
+    <div class="bar" style="margin:0 0 14px">
+      <h2 style="margin:0" id="count">Entries (0)</h2>
+      <span class="spacer"></span>
+      <button id="resetBtn" class="del">Delete all</button>
+      <button class="primary" id="dlBtn">Download Excel</button>
+    </div>
+    <div class="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+    <p class="note">Entries are kept in this browser until you delete them.</p>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+var HEADERS=["Event Title", "Class", "Department", "Presenter/Contact", "Real Time", "Date", "Start Time", "End Time", "Organizer", "Location", "Required Attendees", "Optional Attendees", "Notes"];
+var HINTS={"Event Title":"e.g. Al Scholarship","Date":"e.g. 11/16/2026","Start Time":"e.g. 11:00 AM","End Time":"e.g. 12:00 PM","Required Attendees":"Separate with semicolons","Optional Attendees":"Separate with semicolons"};
+var WIDE={"Event Title":1,"Notes":1};
+var KEY="eventEntries";
+var entries=[],editing=-1;
+
+function load(){try{var s=localStorage.getItem(KEY);if(s)entries=JSON.parse(s)||[];}catch(e){entries=[];}}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(entries));}catch(e){}}
+function $(id){return document.getElementById(id)}
+function fid(i){return "f"+i}
+
+function buildForm(){
+  var h="";
+  HEADERS.forEach(function(name,i){
+    var cls=WIDE[name]?"wide":"";
+    var ph=HINTS[name]||"";
+    h+='<div class="'+cls+'"><label for="'+fid(i)+'">'+name+'</label>'+
+      (name==="Notes"?'<textarea id="'+fid(i)+'" placeholder="'+ph+'"></textarea>':'<input id="'+fid(i)+'" type="text" autocomplete="off" placeholder="'+ph+'">')+'</div>';
+  });
+  $("fields").innerHTML=h;
+  $("thead").innerHTML="<tr><th></th>"+HEADERS.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
+}
+
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+
+function render(){
+  $("count").textContent="Entries ("+entries.length+")";
+  var tb=$("tbody");
+  if(!entries.length){tb.innerHTML='<tr><td colspan="'+(HEADERS.length+1)+'" class="empty">No entries yet. Add one above.</td></tr>';}
+  else tb.innerHTML=entries.map(function(e,r){
+    return '<tr class="'+(r===editing?"editing":"")+'"><td class="act"><button class="small" data-e="'+r+'">Edit</button> <button class="small del" data-d="'+r+'">Delete</button></td>'+
+      HEADERS.map(function(h){return '<td'+(h==="Notes"?' class="n"':'')+'>'+esc(e[h]||"")+'</td>'}).join("")+'</tr>';
+  }).join("");
+  $("dlBtn").disabled=!entries.length;
+  $("resetBtn").disabled=!entries.length;
+}
+
+function readForm(){var o={};HEADERS.forEach(function(h,i){o[h]=$(fid(i)).value.trim()});return o}
+function fillForm(o){HEADERS.forEach(function(h,i){$(fid(i)).value=(o&&o[h])||""})}
+function flash(t){$("msg").textContent=t;clearTimeout(flash.t);flash.t=setTimeout(function(){$("msg").textContent=""},3000)}
+
+function setEditing(i){
+  editing=i;
+  $("formTitle").textContent=i<0?"New entry":"Editing entry "+(i+1);
+  $("addBtn").textContent=i<0?"Add entry":"Save changes";
+  $("cancelBtn").hidden=i<0;
+  render();
+}
+
+$("addBtn").onclick=function(){
+  var o=readForm();
+  if(!HEADERS.some(function(h){return o[h]})){flash("Enter at least one field first.");return}
+  if(editing>=0){entries[editing]=o;flash("Changes saved.")}
+  else{entries.push(o);flash("Entry added.")}
+  persist();fillForm(null);setEditing(-1);$("f0").focus();
+};
+$("clearBtn").onclick=function(){fillForm(null);$("f0").focus()};
+$("cancelBtn").onclick=function(){fillForm(null);setEditing(-1)};
+$("tbody").onclick=function(ev){
+  var b=ev.target.closest("button");if(!b)return;
+  if(b.dataset.e!==undefined){var i=+b.dataset.e;fillForm(entries[i]);setEditing(i);window.scrollTo({top:0,behavior:"smooth"})}
+  else if(b.dataset.d!==undefined){
+    var d=+b.dataset.d;entries.splice(d,1);persist();
+    if(editing===d){fillForm(null);setEditing(-1)}else{if(editing>d)editing--;render()}
+  }
+};
+$("resetBtn").onclick=function(){
+  if(!confirm("Delete all "+entries.length+" entries?"))return;
+  entries=[];persist();fillForm(null);setEditing(-1);
+};
+
+$("dlBtn").onclick=async function(){
+  if(!entries.length)return;
+  var rows=[HEADERS].concat(entries.map(function(e){return HEADERS.map(function(h){return e[h]||""})}));
+  var ws=XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"]=HEADERS.map(function(h){
+    var w=h.length;entries.forEach(function(e){w=Math.max(w,Math.min((e[h]||"").length,50))});
+    return {wch:w+2};
+  });
+  var wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,"Events");
+  var buf=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  var blob=new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  var dl=null;
+  try{dl=await claude.use("downloads")}catch(e){}
+  if(dl){
+    try{await dl.save({filename:"events.xlsx",data:blob});flash("Excel file saved.")}
+    catch(e){if(!e||e.code!=="declined")flash("Couldn’t save the file.")}
+  }else{
+    var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="events.xlsx";
+    document.body.appendChild(a);a.click();a.remove();flash("Excel file downloaded.");
+  }
+};
+
+load();buildForm();render();
+</script>
+</body>
+</html>
