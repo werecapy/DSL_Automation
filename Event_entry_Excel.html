@@ -30,7 +30,8 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *,*::before,*::after{box-sizing:inherit}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:1000px;margin:0 auto;padding:28px 18px 60px}
-h1{font-size:1.7rem;margin:0 0 4px;letter-spacing:-.01em}
+.titlebar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
+h1{font-size:1.7rem;margin:0;letter-spacing:-.01em}
 .sub{color:var(--muted);margin:0 0 22px}
 section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:22px}
 h2{font-size:1.1rem;margin:0 0 14px}
@@ -61,7 +62,10 @@ td.act{white-space:nowrap}
 </head>
 <body>
 <main>
-  <h1>Event entry</h1>
+  <div class="titlebar">
+    <h1>Event entry</h1>
+    <button id="themeToggle" type="button" aria-pressed="false">Switch to dark mode</button>
+  </div>
   <p class="sub">Fill in the fields, add the entry, then download everything as one Excel file.</p>
 
   <section>
@@ -89,9 +93,10 @@ td.act{white-space:nowrap}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-var HEADERS=["Event Title", "Class", "Department", "Presenter/Contact", "Real Time", "Date", "Start Time", "End Time", "Organizer", "Location", "Required Attendees", "Optional Attendees", "Notes"];
-var HINTS={"Event Title":"e.g. Al Scholarship","Date":"e.g. 11/16/2026","Start Time":"e.g. 11:00 AM","End Time":"e.g. 12:00 PM","Required Attendees":"Separate with semicolons","Optional Attendees":"Separate with semicolons"};
-var WIDE={"Event Title":1,"Notes":1};
+var HEADERS=[, "Requestor Name", "Class/Event Name", "College/Department","College/Department Code" ,  "Location", "Type of Event","Notes"];
+var HINTS={"Requestor Name":"e.g. Al Scholarship","Date":"e.g. 11/16/2026","Type of Event":"e.g. Lecture, Workshop, Meeting", "College/Department Code":"e.g. HST, ENG, SCI"};
+var WIDE={"Requestor Name":1,"Notes":1};
+var DROPDOWNS={"College/Department":1,"Location":1,"Type of Event":1, "College/Department Code":1}; ;
 var KEY="eventEntries";
 var entries=[],editing=-1;
 
@@ -105,14 +110,30 @@ function buildForm(){
   HEADERS.forEach(function(name,i){
     var cls=WIDE[name]?"wide":"";
     var ph=HINTS[name]||"";
+    var control=name==="Notes"?'<textarea id="'+fid(i)+'" placeholder="'+ph+'"></textarea>':
+      '<input id="'+fid(i)+'" type="text" autocomplete="off" placeholder="'+ph+'"'+(DROPDOWNS[name]?' list="'+fid(i)+'-options"':'')+'>'+
+      (DROPDOWNS[name]?'<datalist id="'+fid(i)+'-options"></datalist>':"");
     h+='<div class="'+cls+'"><label for="'+fid(i)+'">'+name+'</label>'+
-      (name==="Notes"?'<textarea id="'+fid(i)+'" placeholder="'+ph+'"></textarea>':'<input id="'+fid(i)+'" type="text" autocomplete="off" placeholder="'+ph+'">')+'</div>';
+      control+'</div>';
   });
   $("fields").innerHTML=h;
+  refreshDropdowns();
   $("thead").innerHTML="<tr><th></th>"+HEADERS.map(function(x){return "<th>"+x+"</th>"}).join("")+"</tr>";
 }
 
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+
+function refreshDropdowns(){
+  HEADERS.forEach(function(name,i){
+    if(!DROPDOWNS[name])return;
+    var values=[];
+    entries.forEach(function(entry){
+      var value=(entry[name]||"").trim();
+      if(value&&values.indexOf(value)<0)values.push(value);
+    });
+    $(fid(i)+"-options").innerHTML=values.map(function(value){return '<option value="'+esc(value)+'"></option>'}).join("");
+  });
+}
 
 function render(){
   $("count").textContent="Entries ("+entries.length+")";
@@ -130,6 +151,28 @@ function readForm(){var o={};HEADERS.forEach(function(h,i){o[h]=$(fid(i)).value.
 function fillForm(o){HEADERS.forEach(function(h,i){$(fid(i)).value=(o&&o[h])||""})}
 function flash(t){$("msg").textContent=t;clearTimeout(flash.t);flash.t=setTimeout(function(){$("msg").textContent=""},3000)}
 
+var THEME_KEY="eventEntryTheme";
+function currentTheme(){
+  return document.documentElement.dataset.theme||(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+}
+function updateThemeButton(){
+  var dark=currentTheme()==="dark";
+  $("themeToggle").textContent=dark?"Switch to light mode":"Switch to dark mode";
+  $("themeToggle").setAttribute("aria-pressed",String(dark));
+}
+function loadTheme(){
+  var theme=null;
+  try{theme=localStorage.getItem(THEME_KEY)}catch(e){flash("Could not load the saved theme preference.")}
+  if(theme==="light"||theme==="dark")document.documentElement.dataset.theme=theme;
+  updateThemeButton();
+}
+$("themeToggle").onclick=function(){
+  var theme=currentTheme()==="dark"?"light":"dark";
+  document.documentElement.dataset.theme=theme;
+  updateThemeButton();
+  try{localStorage.setItem(THEME_KEY,theme)}catch(e){flash("Theme changed, but the preference could not be saved.")}
+};
+
 function setEditing(i){
   editing=i;
   $("formTitle").textContent=i<0?"New entry":"Editing entry "+(i+1);
@@ -143,7 +186,7 @@ $("addBtn").onclick=function(){
   if(!HEADERS.some(function(h){return o[h]})){flash("Enter at least one field first.");return}
   if(editing>=0){entries[editing]=o;flash("Changes saved.")}
   else{entries.push(o);flash("Entry added.")}
-  persist();fillForm(null);setEditing(-1);$("f0").focus();
+  persist();refreshDropdowns();fillForm(null);setEditing(-1);$("f0").focus();
 };
 $("clearBtn").onclick=function(){fillForm(null);$("f0").focus()};
 $("cancelBtn").onclick=function(){fillForm(null);setEditing(-1)};
@@ -152,12 +195,13 @@ $("tbody").onclick=function(ev){
   if(b.dataset.e!==undefined){var i=+b.dataset.e;fillForm(entries[i]);setEditing(i);window.scrollTo({top:0,behavior:"smooth"})}
   else if(b.dataset.d!==undefined){
     var d=+b.dataset.d;entries.splice(d,1);persist();
+    refreshDropdowns();
     if(editing===d){fillForm(null);setEditing(-1)}else{if(editing>d)editing--;render()}
   }
 };
 $("resetBtn").onclick=function(){
   if(!confirm("Delete all "+entries.length+" entries?"))return;
-  entries=[];persist();fillForm(null);setEditing(-1);
+  entries=[];persist();refreshDropdowns();fillForm(null);setEditing(-1);
 };
 
 $("dlBtn").onclick=async function(){
@@ -183,7 +227,7 @@ $("dlBtn").onclick=async function(){
   }
 };
 
-load();buildForm();render();
+load();buildForm();render();loadTheme();
 </script>
 </body>
 </html>
